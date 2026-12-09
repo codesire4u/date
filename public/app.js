@@ -58,6 +58,7 @@ function startPresence() {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
 
+function ageTxt(dob) { return dob && typeof dob.toDate === "function" ? ageOf(dob.toDate()) : ""; }
 function ageOf(d) {
   const t = new Date();
   let a = t.getUTCFullYear() - d.getUTCFullYear();
@@ -558,7 +559,7 @@ function cardHtml(p, top) {
   return `<div class="tcard ${top ? "top" : "back"}" data-id="${esc(p.id)}">
     ${p.thumb ? `<img src="${esc(p.thumb)}" alt="" draggable="false">` : `<div class="ph big">${esc(p.name.slice(0, 1).toUpperCase())}</div>`}
     <div class="stamp like">LIKE</div><div class="stamp nope">NOPE</div><div class="shade"></div>
-    <div class="meta"><h2>${esc(p.name)} <span>${ageOf(p.dob.toDate())}</span>${dot(p)}</h2>
+    <div class="meta"><h2>${esc(p.name)} <span>${ageTxt(p.dob)}</span>${dot(p)}</h2>
     <p>${ic("pin")}${esc(where)}</p>${p.job ? `<p>${esc(p.job)}</p>` : ""}</div></div>`;
 }
 
@@ -659,7 +660,7 @@ async function pageProfile(uid) {
   render(`<div class="pview">
     <div class="gal" id="gal"></div>
     <div class="pinfo">
-      <h1>${esc(p.name)} <span>${ageOf(p.dob.toDate())}</span>${dot(p)}</h1>
+      <h1>${esc(p.name)} <span>${ageTxt(p.dob)}</span>${dot(p)}</h1>
       ${sub("person", [p.job, p.school].filter(Boolean).join(" · "))}
       ${sub("pin", (km != null ? distLabel(km) + " · " : "") + p.city)}
       ${isOnline(p) ? '<p class="sub" style="color:var(--ok)">Online now</p>' : ""}
@@ -716,7 +717,7 @@ async function pageMe() {
   const geo = hasCell(profile), km = Number(lsGet("desire_km", "0")) || 0;
   render(`<div class="me">
       <div class="ring">${avatar(profile, "xl")}</div>
-      <h1>${esc(profile.name)}, ${ageOf(profile.dob.toDate())}</h1>
+      <h1>${esc(profile.name)}${ageTxt(profile.dob) ? ", " + ageTxt(profile.dob) : ""}</h1>
       <p class="muted">${esc(profile.city)}${profile.job ? " · " + esc(profile.job) : ""}</p>
       <div class="btnrow center"><a class="btn" href="#/me/edit">${ic("edit")} Edit profile</a><a class="btn ghost" href="#/profile/${esc(user.uid)}">Preview</a></div>
     </div>
@@ -900,7 +901,7 @@ async function pageOnline() {
     list.sort((a, b) => (b.same - a.same) || ((a.km ?? 1e9) - (b.km ?? 1e9)) || (b.lastSeen.toMillis() - a.lastSeen.toMillis()));
     el("tiles").innerHTML = list.map((p) => `<a class="tile" href="#/profile/${esc(p.id)}">
       ${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : `<div class="ph big">${esc(p.name.slice(0, 1).toUpperCase())}</div>`}
-      <div class="shade"></div><div class="meta"><h2>${esc(p.name)} <span>${ageOf(p.dob.toDate())}</span><i class="on"></i></h2>
+      <div class="shade"></div><div class="meta"><h2>${esc(p.name)} <span>${ageTxt(p.dob)}</span><i class="on"></i></h2>
       <p>${p.km != null ? distLabel(p.km) : esc(p.city)}</p></div></a>`).join("")
       || `<div class="empty" style="grid-column:1/-1"><h3>Nobody else is online</h3><p>Check back in a moment.</p></div>`;
   };
