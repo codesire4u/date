@@ -10,7 +10,7 @@ Stack: static site (GitHub Pages or Firebase Hosting) + Firebase Auth (email/pas
 | **Discover** | Tinder-style card deck. Drag a card right to like, left to pass (or use the buttons); tap a card to open the full profile. People who are online are shown first and have a green dot. Blocked, already-liked and recently passed people are hidden. |
 | **Matches** | If you like someone who already liked you, it is a match: a conversation opens straight in your inbox, with no request step. |
 | **Profile (own)** | **Profile** tab: avatar, name, age, city, job, **Edit profile**, **Preview** (how others see you), "Show me as online" switch, max distance, location sharing, Terms, Log out. |
-| **Edit profile** | Up to **4 photos** (add, remove, "make main"), about me, job, school, height, what you're looking for, up to 6 interests. |
+| **Edit profile** | Up to **3 photos** (add, remove, "make main"), about me, job, school, height, what you're looking for, up to 6 interests. |
 | **Other profiles** | Photo gallery (tap left/right), name, age, online dot, distance, job/school, bio, looking for, interests, height, Like / Pass / Message, Block, Report. |
 | **Online** | Photo grid of everyone active in the last 7 minutes (heartbeat every 3 minutes; each member can switch it off in Profile). The green dot also shows on cards, profiles, the inbox and chat headers. |
 | **Message requests** | A first message to someone you haven't matched with is sent as a **request**. It does **not** appear in their Chats; it shows under **Messages > Requests** (with a badge). Until they accept, the sender can send **2 messages** (guests too), then the composer is locked. The receiver can **Accept**, **Decline** (sender can't send more) or reply (a reply accepts). |
@@ -20,7 +20,7 @@ Stack: static site (GitHub Pages or Firebase Hosting) + Firebase Auth (email/pas
 
 ### Where photos live (important)
 Firebase Storage now needs a paid plan, so photos are **compressed in the browser and stored as small JPEG text inside Firestore**:
-`photos/{uid}` holds up to 4 photos (about 600-900 px each, under about 190 KB each) and `users/{uid}.thumb` holds a small 3:4 thumbnail of the main photo used by the swipe deck and lists. Chat pictures are stored in the message (`img`, under about 180 KB). This is fine for launch; if the site grows, move pictures to Cloud Storage / Cloudflare R2 and keep only URLs in Firestore.
+`photos/{uid}` holds up to 3 photos (up to about 1280 px each, each under 250 KB) and `users/{uid}.thumb` holds a small 3:4 thumbnail of the main photo used by the swipe deck and lists. Chat pictures are stored in the message (`img`, under about 180 KB). This is fine for launch; if the site grows, move pictures to Cloud Storage / Cloudflare R2 and keep only URLs in Firestore.
 
 ### Deploy the update
 ```bash

@@ -161,7 +161,7 @@ const selfRecord = () => (user.isAnonymous ? guest : profile);
 
 // ------------------------------------------------------------------ icons & small helpers
 const ICONS = {
-  flame: "M2 12C4.5 9.2 7 7.2 9.2 7.4C10.6 7.5 11.4 8.2 12 9C12.6 8.2 13.4 7.5 14.8 7.4C17 7.2 19.5 9.2 22 12C19 12.9 15.5 13.2 12 13.2C8.5 13.2 5 12.9 2 12ZM2.6 13C5.6 13.8 8.8 14.1 12 14.1C15.2 14.1 18.4 13.8 21.4 13C20 16.6 16.5 18.8 12 18.8C7.5 18.8 4 16.6 2.6 13Z",
+  flame: "M9.60 21.08L8.44 20.02C4.32 16.29 1.60 13.82 1.60 10.80C1.60 8.34 3.54 6.40 6.00 6.40C7.39 6.40 8.73 7.05 9.60 8.07C10.47 7.05 11.81 6.40 13.20 6.40C15.66 6.40 17.60 8.34 17.60 10.80C17.60 13.82 14.88 16.29 10.76 20.03L9.60 21.08ZM19 1L20.2 3.8L23 5L20.2 6.2L19 9L17.8 6.2L15 5L17.8 3.8Z",
   heart: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
   close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
   chat: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z",
@@ -179,7 +179,7 @@ const ICONS = {
   check: "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
-const LOADING_LINES = ["Fixing our lipstick…", "Batting our eyelashes…", "Finding someone cute…", "Warming things up…", "Playing it cool… almost there", "Checking who's online 👀"];
+const LOADING_LINES = ["Warming up the sparks…", "Fluttering our eyelashes…", "Finding someone cute…", "Warming things up…", "Playing it cool… almost there", "Checking who's online 👀"];
 const loadingHtml = (line) => `<div class="loading">${ic("flame")}<p>${line || LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)]}</p></div>`;
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (_) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
@@ -237,12 +237,17 @@ function canvasOf(img, w, h, cover) {
   } else x.drawImage(img, 0, 0, w, h);
   return c;
 }
+const MAX_PHOTOS = 3;
+const PHOTO_MAX_CHARS = 333360; // a JPEG of at most 250 KB, as a base64 data URL
 function fitJpeg(img, maxSide, maxChars) {
-  const s = Math.min(1, maxSide / Math.max(img.width, img.height));
-  const c = canvasOf(img, Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)), false);
-  for (let q = 0.84; q >= 0.35; q -= 0.07) {
-    const u = c.toDataURL("image/jpeg", q);
-    if (u.length <= maxChars) return u;
+  let side = Math.min(maxSide, Math.max(img.width, img.height));
+  for (let pass = 0; pass < 4; pass++, side = Math.round(side * 0.8)) {
+    const s = Math.min(1, side / Math.max(img.width, img.height));
+    const c = canvasOf(img, Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)), false);
+    for (let q = 0.86; q >= 0.4; q -= 0.07) {
+      const u = c.toDataURL("image/jpeg", q);
+      if (u.length <= maxChars) return u;
+    }
   }
   throw new Error("That picture is too detailed to upload. Try another one.");
 }
@@ -459,7 +464,7 @@ function pageLogin() {
   render(`<div class="card narrow small"><h2>Well, hello again 😉</h2><p class="muted flirt">We missed you. Log in and see who's been thinking about you.</p><form id="f">
     <label>Your email</label><input type="email" name="email" required placeholder="you@gorgeous.com">
     <label>Secret password</label><input type="password" name="password" required>
-    <p><button type="submit">Let me in 💋</button></p>
+    <p><button type="submit">Let me in 💕</button></p>
     <p class="muted">New here? <a href="#/register">Come say hi, create an account</a></p></form></div>`);
   el("f").onsubmit = async (e) => {
     e.preventDefault();
@@ -645,7 +650,7 @@ async function pageProfile(uid) {
   if (!s.exists() || s.data().banned || s.data().hidden) return render('<div class="empty"><h3>Profile not found</h3><a href="#/browse">Back</a></div>');
   const p = { id: uid, ...s.data() };
   let pics = [];
-  try { const ph = await getDoc(doc(db, "photos", uid)); if (ph.exists()) pics = ph.data().p || []; } catch (_) {}
+  try { const ph = await getDoc(doc(db, "photos", uid)); if (ph.exists()) pics = (ph.data().p || []).slice(0, MAX_PHOTOS); } catch (_) {}
   if (!pics.length && p.thumb) pics = [p.thumb];
   const km = !isGuest && hasCell(profile) && hasCell(p) ? distKm(profile, p) : null;
   const sub = (icon, text) => (text ? `<p class="sub">${ic(icon)}${esc(text)}</p>` : "");
@@ -761,7 +766,7 @@ async function pageMe() {
   };
 }
 
-// ------------------------------------------------------------------ edit profile (4 photos + details)
+// ------------------------------------------------------------------ edit profile (3 photos + details)
 async function savePhotos(list) {
   const batch = writeBatch(db);
   batch.set(doc(db, "photos", user.uid), { p: list, updatedAt: serverTimestamp() });
@@ -780,12 +785,12 @@ async function pageEdit() {
   if (!requireVerified()) return;
   if (!profile) return render('<div class="card"><p>No member profile found for this account.</p></div>');
   let pics = [];
-  try { const s = await getDoc(doc(db, "photos", user.uid)); if (s.exists()) pics = (s.data().p || []).slice(0, 4); } catch (_) {}
+  try { const s = await getDoc(doc(db, "photos", user.uid)); if (s.exists()) pics = (s.data().p || []).slice(0, MAX_PHOTOS); } catch (_) {}
   const sel = new Set(profile.interests || []);
   render(`<div class="bar"><a class="icb" href="#/me" aria-label="Back">${ic("back")}</a><h2>Edit profile</h2><span style="width:40px"></span></div>
     <div class="pgrid" id="pgrid"></div>
     <input type="file" id="pick" accept="image/*" hidden>
-    <p class="muted hint">Add up to 4 photos. The first one is your main photo.</p>
+    <p class="muted hint">Add up to 3 photos (each under 250 KB, we shrink them for you). The first one is your main photo.</p>
     <form id="f">
       <label>Name</label><input name="name" required minlength="2" maxlength="40">
       <label>About me</label><textarea name="bio" maxlength="500" placeholder="A little about you"></textarea>
@@ -818,7 +823,7 @@ async function pageEdit() {
 
   let working = false;
   const drawSlots = () => {
-    el("pgrid").innerHTML = [0, 1, 2, 3].map((i) => pics[i]
+    el("pgrid").innerHTML = [0, 1, 2].map((i) => pics[i]
       ? `<div class="slot full"><img src="${esc(pics[i])}" alt="">${i === 0 ? '<span class="tag">Main</span>' : ""}
           <button type="button" class="mini x" data-rm="${i}" aria-label="Remove photo">${ic("close")}</button>
           ${i > 0 ? `<button type="button" class="mini star" data-main="${i}" aria-label="Make main photo">${ic("star")}</button>` : ""}</div>`
@@ -842,10 +847,10 @@ async function pageEdit() {
   el("pick").onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file || pics.length >= 4 || working) return;
+    if (!file || pics.length >= MAX_PHOTOS || working) return;
     try {
       flash("Uploading…", "warn");
-      const u = fitJpeg(await imageFrom(file), 900, 190000);
+      const u = fitJpeg(await imageFrom(file), 1280, PHOTO_MAX_CHARS);
       await persist([...pics, u]);
       flash("");
     } catch (err) { flash(friendly(err)); }

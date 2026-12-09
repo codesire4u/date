@@ -106,14 +106,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Up to 4 profile photos (compressed JPEG data URLs). Readable by members and guests, writable by the owner only.
+    // Up to 3 profile photos (compressed JPEG data URLs, each at most about 250 KB; 3 of them stay under the 1 MiB document limit). Readable by members and guests, writable by the owner only.
     function okPic(p, i) {
-      return p.size() <= i || (p[i] is string && p[i].size() > 100 && p[i].size() <= 200000);
+      return p.size() <= i || (p[i] is string && p[i].size() > 100 && p[i].size() <= 333400);
     }
     function validPhotos(d) {
       return d.keys().hasOnly(['p', 'updatedAt'])
-        && d.p is list && d.p.size() <= 4
-        && okPic(d.p, 0) && okPic(d.p, 1) && okPic(d.p, 2) && okPic(d.p, 3)
+        && d.p is list && d.p.size() <= 3
+        && okPic(d.p, 0) && okPic(d.p, 1) && okPic(d.p, 2)
         && d.updatedAt == request.time;
     }
     match /photos/{uid} {
