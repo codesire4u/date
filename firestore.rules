@@ -198,12 +198,24 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/auditLog/$(auditId)).data;
     }
 
-    // A grant lets an admin read ONE conversation for 10 minutes. It can only be written in the
+    // Reports-only review: a chat can be opened only when an OPEN report exists whose reporter and reported
+    // member are both in that chat (private conversation or blind-chat room).
+    function reportCoversConv(convId, reportId) {
+      let rep = get(/databases/$(database)/documents/reports/$(reportId)).data;
+      let c = /databases/$(database)/documents/conversations/$(convId);
+      let rm = /databases/$(database)/documents/rooms/$(convId);
+      let parts = exists(c) ? get(c).data.participants : get(rm).data.participants;
+      return rep.resolved == false && rep.reporterId in parts && rep.reportedId in parts;
+    }
+
+    // A grant lets an admin read ONE reported conversation for 10 minutes. It can only be written in the
     // same batch as a brand-new audit entry (createdAt == request.time) for that conversation.
     match /accessGrants/{grantId} {
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['adminUid', 'convId', 'auditId', 'viewedAt'])
+        && request.resource.data.keys().hasOnly(['adminUid', 'convId', 'reportId', 'auditId', 'viewedAt'])
         && request.resource.data.adminUid == me()
+        && request.resource.data.reportId is string
+        && reportCoversConv(request.resource.data.convId, request.resource.data.reportId)
         && grantId == me() + '_' + request.resource.data.convId
         && request.resource.data.viewedAt == request.time
         && auditAfter(request.resource.data.auditId).adminUid == me()

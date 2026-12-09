@@ -375,10 +375,10 @@ function pageTerms() {
     <li>Everything must be consensual. Harassment, pressure, threats, or sharing someone's content without permission lead to a ban.</li>
     <li>No payment solicitation, scams, escorting or commercial sex offers, and no illegal content. Photos must show you and must not be explicit.</li>
     <li><b>Message requests:</b> a first message arrives as a request. Until the other person accepts, you can send two messages. They can accept, decline or block you.</li>
-    <li><b>Message moderation:</b> private messages are not end-to-end encrypted. Authorised moderators may review a conversation to investigate reports, enforce these rules and keep members safe. Each access requires a written reason and is recorded in an audit log.</li>
+    <li><b>Message moderation:</b> private messages are not end-to-end encrypted, but moderators do not browse conversations. A chat can be opened by an authorised moderator only when someone in that chat reports it, and only to handle that report. Each access needs a written reason and is recorded in an audit log.</li>
     <li><b>Guests</b> (no email) can use Online, blind chat and message requests, but cannot like, browse everyone, or send pictures. They must confirm they are 18+ and follow the same rules.</li>
     <li>We store your email, profile details, photos and messages to run the service. Your email is never shown to other members.</li>
-    <li><b>Blind chat:</b> random chat pairs you with an anonymous person of the opposite gender. These conversations are stored and may be reviewed by moderators like any other message.</li>
+    <li><b>Blind chat:</b> random chat pairs you with an anonymous person of the opposite gender. These conversations are stored, and are opened by moderators only if one of the two people reports the chat.</li>
     <li><b>Online status:</b> other members can see that you are online while you have the site open. Turn this off any time in Profile.</li>
     <li><b>Location (optional):</b> if you tap "Use my location", we save only a rough area about 5 km wide. Others see a range such as "Within 10 km", never your exact position.</li>
     <li>Meet in public first, tell a friend where you are going, and practise safer sex.</li></ul>
@@ -409,7 +409,7 @@ function pageRegister() {
     <label>City</label><input name="city" required maxlength="60">
     <label>About you (optional, max 500 characters)</label><textarea name="bio" maxlength="500"></textarea>
     <label class="check"><input type="checkbox" name="adult" value="1"><span>I confirm that I am 18 years of age or older.</span></label>
-    <label class="check"><input type="checkbox" name="terms" value="1"><span>I accept the <a href="#/terms" target="_blank">Terms</a>, including that messages may be reviewed by moderators for safety and to handle reports.</span></label>
+    <label class="check"><input type="checkbox" name="terms" value="1"><span>I accept the <a href="#/terms" target="_blank">Terms</a>.</span></label>
     <button type="submit" id="submit">Create account</button>
     <p class="muted">Already a member? <a href="#/login">Log in</a></p>
   </form></div>`);
@@ -1355,7 +1355,7 @@ async function pageGuest() {
       <label>I am</label><select name="gender" required><option value="">Choose…</option><option value="male">Male</option><option value="female">Female</option></select>
       <label>Date of birth</label><input type="date" name="dob" required max="${maxDate}">
       <label class="check"><input type="checkbox" name="adult" value="1"><span>I confirm that I am 18 years of age or older.</span></label>
-      <label class="check"><input type="checkbox" name="terms" value="1"><span>I accept the <a href="#/terms" target="_blank">Terms</a>, including that messages may be reviewed by moderators.</span></label>
+      <label class="check"><input type="checkbox" name="terms" value="1"><span>I accept the <a href="#/terms" target="_blank">Terms</a>.</span></label>
       <button type="submit" id="submit">Continue</button>
     </form></div>`);
   el("f").onsubmit = async (e) => {
@@ -1414,17 +1414,18 @@ async function pageAdmin(sub) {
       rows.push({ id: d.id, names, at: d.data().updatedAt?.toMillis?.() });
     }
     return render(`<h2>Conversations</h2>${adminTabs}
-      <p class="muted">Opening a conversation requires a written reason and is recorded in the audit log. Review only to handle reports or enforce the Terms.</p>
+      <p class="muted">Conversations can only be opened from a report (see Reports). Each access needs a written reason and is recorded in the audit log.</p>
       <div class="card" style="overflow-x:auto"><table><tr><th>Between</th><th>Last activity</th><th></th></tr>
       ${rows.map((c) => `<tr><td>${esc(c.names.join(" & "))}</td><td>${esc(fmt(c.at))}</td>
-        <td><a href="#/admin/thread/${esc(c.id)}">Open</a></td></tr>`).join("") || '<tr><td colspan="3" class="muted">No conversations yet.</td></tr>'}
+        <td></td></tr>`).join("") || '<tr><td colspan="3" class="muted">No conversations yet.</td></tr>'}
       </table></div>`);
   }
 
   if (sub === "thread") {
     const convId = location.hash.split("/")[3] || "";
+    const reportId = location.hash.split("/")[4] || "";
     const [a, b] = convId.split("_");
-    if (!a || !b) return go("#/admin/conversations");
+    if (!a || !b || !reportId) { flash("Open chats from the Reports page."); return go("#/admin/reports"); }
     const reason = prompt("Reason for viewing this conversation (recorded in the audit log):");
     if (!reason || reason.trim().length < 5) {
       flash("A reason of at least 5 characters is required to open a conversation.");
@@ -1435,7 +1436,7 @@ async function pageAdmin(sub) {
     const batch = writeBatch(db);
     batch.set(auditRef, auditEntry("view_conversation", convId, reason.trim().slice(0, 300)));
     batch.set(doc(db, "accessGrants", `${user.uid}_${convId}`), {
-      adminUid: user.uid, convId, auditId: auditRef.id, viewedAt: serverTimestamp(),
+      adminUid: user.uid, convId, reportId, auditId: auditRef.id, viewedAt: serverTimestamp(),
     });
     await batch.commit();
     // 2) now the messages become readable
@@ -1463,13 +1464,14 @@ async function pageAdmin(sub) {
       <p class="muted">Opening a chat requires a written reason and is recorded in the audit log. Reports on blind chats include the room id.</p>
       <div class="card" style="overflow-x:auto"><table><tr><th>Between</th><th>Started</th><th>Room</th><th></th></tr>
       ${rows.map((c) => `<tr><td>${esc(c.names.join(" & "))}</td><td>${esc(fmt(c.at))}</td><td class="muted">${esc(c.id)}</td>
-        <td><a href="#/admin/room/${esc(c.id)}">Open</a></td></tr>`).join("") || '<tr><td colspan="4" class="muted">No blind chats yet.</td></tr>'}
+        <td></td></tr>`).join("") || '<tr><td colspan="4" class="muted">No blind chats yet.</td></tr>'}
       </table></div>`);
   }
 
   if (sub === "room") {
     const roomId = location.hash.split("/")[3] || "";
-    if (!roomId) return go("#/admin/rooms");
+    const reportId = location.hash.split("/")[4] || "";
+    if (!roomId || !reportId) { flash("Open chats from the Reports page."); return go("#/admin/reports"); }
     const reason = prompt("Reason for viewing this blind chat (recorded in the audit log):");
     if (!reason || reason.trim().length < 5) {
       flash("A reason of at least 5 characters is required to open a chat.");
@@ -1479,7 +1481,7 @@ async function pageAdmin(sub) {
     const batch = writeBatch(db);
     batch.set(auditRef, auditEntry("view_conversation", roomId, reason.trim().slice(0, 300)));
     batch.set(doc(db, "accessGrants", `${user.uid}_${roomId}`), {
-      adminUid: user.uid, convId: roomId, auditId: auditRef.id, viewedAt: serverTimestamp(),
+      adminUid: user.uid, convId: roomId, reportId, auditId: auditRef.id, viewedAt: serverTimestamp(),
     });
     await batch.commit();
     const [rs, msgs] = await Promise.all([
@@ -1502,12 +1504,14 @@ async function pageAdmin(sub) {
     const rows = [];
     for (const d of snap.docs) {
       const r = d.data();
-      rows.push({ id: d.id, ...r, reporter: await nameOf(r.reporterId), reported: await nameOf(r.reportedId), at: r.createdAt?.toMillis?.() });
+      const m = /^\[(Private chat|Blind chat) ([^\]]+)\]/.exec(r.reason || "");
+      const link = m ? `#/admin/${m[1] === "Private chat" ? "thread" : "room"}/${m[2]}/${d.id}` : "";
+      rows.push({ id: d.id, link, ...r, reporter: await nameOf(r.reporterId), reported: await nameOf(r.reportedId), at: r.createdAt?.toMillis?.() });
     }
     render(`<h2>Reports</h2>${adminTabs}<div class="card" style="overflow-x:auto"><table>
       <tr><th>When</th><th>Reporter</th><th>Reported</th><th>Reason</th><th></th></tr>
       ${rows.map((r) => `<tr><td>${esc(fmt(r.at))}</td><td>${esc(r.reporter)}</td><td>${esc(r.reported)}</td><td>${esc(r.reason)}</td>
-        <td>${r.resolved ? '<span class="badge ok">resolved</span>' : `<button class="link" data-resolve="${esc(r.id)}">Mark resolved</button>`}</td></tr>`).join("")
+        <td>${r.resolved ? '<span class="badge ok">resolved</span>' : `${r.link ? `<a href="${esc(r.link)}">View chat</a> · ` : ""}<button class="link" data-resolve="${esc(r.id)}">Mark resolved</button>`}</td></tr>`).join("")
         || '<tr><td colspan="5" class="muted">No reports.</td></tr>'}</table></div>`);
     document.querySelectorAll("[data-resolve]").forEach((b) => {
       b.onclick = async () => {

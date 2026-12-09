@@ -80,9 +80,10 @@ Sign out and back in; an **Admin** link appears.
 Members can read only their own conversations. For an admin, a conversation's messages become readable only if:
 1. the account has the `admin` claim,
 2. an **audit entry** with a written reason (5+ characters) was written in the same batch, and
-3. a **10-minute access grant** for that one conversation exists (the rules refuse a grant without that fresh audit entry).
+3. a **10-minute access grant** for that one conversation exists (the rules refuse a grant without that fresh audit entry), and
+4. the grant points to an **open report** whose reporter and reported member are both in that chat. Chats are opened from **Admin > Reports > View chat**, never browsed directly.
 
-Audit entries are append-only: nobody can edit or delete them. Conversation lists show only who talked and when, never message text. Members agree to review at sign-up and see a notice in every chat. Anyone with Owner/Editor access to the Firebase project can still read raw data in the console, so keep that list short.
+Audit entries are append-only: nobody can edit or delete them. Conversation lists show only who talked and when, never message text. The Terms explain that a chat is opened only when someone in it reports it. Anyone with Owner/Editor access to the Firebase project can still read raw data in the console, so keep that list short.
 
 **Banning:** an admin ban sets `banned: true`. Rules then block that member from chatting, browsing, blocking and reporting, and the app signs them out. (Their Auth account isn't disabled, since that needs the paid Admin tooling, but they can't do anything.)
 
