@@ -938,13 +938,16 @@ async function pageEdit() {
           ${i > 0 ? `<button type="button" class="mini star" data-main="${i}" aria-label="Make main photo">${ic("star")}</button>` : ""}</div>`
       : `<div class="slot"><button type="button" class="add" data-add="1" aria-label="Add photo">${ic("plus")}</button></div>`).join("");
   };
-  const persist = async (next) => {
-    if (working) return;
+  let lastErr = null;
+  const persist = async (next, silent) => {
+    if (working) return false;
     working = true;
-    try { await savePhotos(next); pics = next; }
-    catch (err) { flash(friendly(err)); }
+    let ok = false;
+    try { await savePhotos(next); pics = next; ok = true; }
+    catch (err) { lastErr = err; console.error(err); if (!silent) flash(friendly(err)); }
     working = false;
     drawSlots();
+    return ok;
   };
   el("pgrid").onclick = (e) => {
     const b = e.target.closest("button");
@@ -959,9 +962,14 @@ async function pageEdit() {
     if (!file || pics.length >= MAX_PHOTOS || working) return;
     try {
       flash("Uploading…", "warn");
-      const u = fitJpeg(await imageFrom(file), 1280, PHOTO_MAX_CHARS);
-      await persist([...pics, u]);
-      flash("");
+      const img = await imageFrom(file);
+      let ok = await persist([...pics, fitJpeg(img, 1280, PHOTO_MAX_CHARS)], true);
+      if (!ok && lastErr && lastErr.code === "permission-denied") {
+        // older security rules only accept smaller files: retry with a smaller copy
+        ok = await persist([...pics, fitJpeg(img, 900, 190000)], true);
+      }
+      if (ok) flash("", "ok");
+      else flash("Couldn't save your photo: " + friendly(lastErr));
     } catch (err) { flash(friendly(err)); }
   };
   drawSlots();
