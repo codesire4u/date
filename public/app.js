@@ -1,7 +1,7 @@
 import { auth, db } from "./firebase.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
-  onAuthStateChanged, sendEmailVerification, signInAnonymously,
+  onAuthStateChanged, sendEmailVerification, signInAnonymously, sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   doc, getDoc, setDoc, addDoc, collection, query, where, orderBy, limit,
@@ -83,6 +83,7 @@ function friendly(err) {
     "auth/user-not-found": "Incorrect email or password.",
     "auth/user-disabled": "This account has been suspended.",
     "auth/too-many-requests": "Too many attempts. Please wait a few minutes and try again.",
+    "auth/network-request-failed": "Network problem. Check your connection and try again.",
     "permission-denied": "Not allowed. Check that you are 18+, your account is in good standing and all fields are valid.",
   };
   return map[c] || (err && err.message) || "Something went wrong.";
@@ -323,6 +324,7 @@ async function route() {
       case "terms": return pageTerms();
       case "register": return pageRegister();
       case "login": return pageLogin();
+      case "forgot": return pageForgot();
       case "verify": return pageVerify();
       case "guest": return await pageGuest();
       case "lobby": return go("#/online");
@@ -465,6 +467,7 @@ function pageLogin() {
   render(`<div class="card narrow small"><h2>Well, hello again 😉</h2><p class="muted flirt">We missed you. Log in and see who's been thinking about you.</p><form id="f">
     <label>Your email</label><input type="email" name="email" required placeholder="you@gorgeous.com">
     <label>Secret password</label><input type="password" name="password" required>
+    <p class="forgot"><a href="#/forgot">Forgot your password?</a></p>
     <p><button type="submit">Let me in 💕</button></p>
     <p class="muted">New here? <a href="#/register">Come say hi, create an account</a></p></form></div>`);
   el("f").onsubmit = async (e) => {
@@ -475,6 +478,45 @@ function pageLogin() {
       await loadSession(cred.user);
       if (user) go(user.emailVerified ? "#/browse" : "#/verify");   // user is null if suspended
     } catch (err) { flash(friendly(err)); }
+  };
+}
+
+function pageForgot() {
+  if (user && !user.isAnonymous) return go("#/browse");
+  render(`<div class="card narrow small"><h2>Forgot your password? 🙈</h2>
+    <p class="muted flirt">It happens to the best of us. Enter your email and we'll send you a link to set a new one.</p>
+    <form id="f">
+    <label>Your email</label><input type="email" name="email" required placeholder="you@gorgeous.com" autocomplete="email">
+    <p><button type="submit" id="send">Send me the link 💌</button></p>
+    <p class="muted">Remembered it? <a href="#/login">Back to log in</a></p></form></div>`);
+  let timer = null;
+  cleanups.push(() => { if (timer) clearInterval(timer); });
+  el("f").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = el("send"), email = f.email.value.trim();
+    btn.disabled = true;
+    try {
+      try {
+        await sendPasswordResetEmail(auth, email, { url: verifyUrl() });
+      } catch (err) {
+        // continue URL not on the Firebase authorized-domains list: send the standard email instead
+        if (err && err.code === "auth/unauthorized-continue-uri") await sendPasswordResetEmail(auth, email);
+        else throw err;
+      }
+      // Same message whether or not the email has an account, so nobody can probe who is registered.
+      flash("If that email has an account, a reset link is on its way. Check your spam folder too.", "ok");
+      let left = 60;
+      btn.textContent = `Send again in ${left}s`;
+      timer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) { clearInterval(timer); timer = null; btn.disabled = false; btn.textContent = "Send me the link 💌"; }
+        else btn.textContent = `Send again in ${left}s`;
+      }, 1000);
+    } catch (err) {
+      btn.disabled = false;
+      if (err && err.code === "auth/user-not-found") flash("If that email has an account, a reset link is on its way. Check your spam folder too.", "ok");
+      else flash(friendly(err));
+    }
   };
 }
 

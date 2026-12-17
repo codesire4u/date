@@ -242,3 +242,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-
 @media(prefers-reduced-motion:reduce){.loading .ic{animation:none}}
 .landing .sub2{margin:-10px 0 22px;font-size:1.05rem;font-style:italic;opacity:.95}
 .flirt{margin:-4px 0 14px}
+
+/* forgot password link */
+.forgot{margin:-6px 0 12px;text-align:right;font-size:.9rem}
+.forgot a{color:var(--accent);font-weight:600}
