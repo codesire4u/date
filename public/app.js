@@ -75,7 +75,7 @@ function flash(msg, type = "error") {
 function friendly(err) {
   const c = err && err.code ? err.code : "";
   const map = {
-    "auth/email-already-in-use": "That email is already registered.",
+    "auth/email-already-in-use": "That email is already registered. Log in instead, or tap \"Forgot your password?\" on the login page.",
     "auth/invalid-email": "Please enter a valid email address.",
     "auth/weak-password": "Password must be at least 8 characters.",
     "auth/invalid-credential": "Incorrect email or password.",
@@ -126,6 +126,12 @@ async function loadSession(u) {
     const s = await getDoc(doc(db, "users", u.uid));
     profile = s.exists() ? { id: s.id, ...s.data() } : null;
   } catch (_) {}
+  if (profile && !profile.banned && u.email) {   // older accounts: store the email record once
+    try {
+      const p = await getDoc(doc(db, "userPrivate", u.uid));
+      if (!p.exists()) await setDoc(doc(db, "userPrivate", u.uid), { email: u.email });
+    } catch (_) {}
+  }
   if (profile && profile.banned) {      // suspended members are signed straight out
     pendingFlash = "This account has been suspended.";
     user = null; profile = null; claims = {};
@@ -325,6 +331,7 @@ async function route() {
       case "register": return pageRegister();
       case "login": return pageLogin();
       case "forgot": return pageForgot();
+      case "complete": return await pageComplete();
       case "verify": return pageVerify();
       case "guest": return await pageGuest();
       case "lobby": return go("#/online");
@@ -432,7 +439,7 @@ function pageRegister() {
     if (!["male", "female"].includes(v.gender) || !["male", "female"].includes(v.lookingFor)) errors.push("Please choose your gender and who you are looking for.");
     if (v.city.length < 2) errors.push("Please enter your city.");
     if (!v.adult) errors.push("You must confirm you are 18 or older.");
-    if (!v.terms) errors.push("You must accept the Terms, including safety moderation of messages.");
+    if (!v.terms) errors.push("You must accept the Terms.");
     if (errors.length) return flash(errors.join(" "));
 
     const btn = el("submit"); btn.disabled = true; busy = true;
@@ -517,6 +524,65 @@ function pageForgot() {
       if (err && err.code === "auth/user-not-found") flash("If that email has an account, a reset link is on its way. Check your spam folder too.", "ok");
       else flash(friendly(err));
     }
+  };
+}
+
+// An account that exists in Firebase Auth but has no member profile (for example a sign-up that was interrupted).
+async function pageComplete() {
+  if (!user || user.isAnonymous) return go("#/login");
+  try {
+    const s = await getDoc(doc(db, "users", user.uid));
+    if (s.exists()) { await loadSession(user); return go(user.emailVerified ? "#/browse" : "#/verify"); }
+  } catch (_) {
+    return render('<div class="card narrow"><h2>Couldn\'t load your account</h2><p class="muted">Check your connection and <a href="#/complete">try again</a>.</p></div>');
+  }
+  const maxDate = new Date().toISOString().slice(0, 10);
+  render(`<div class="card narrow"><h2>Almost there 💕</h2>
+  <p class="muted flirt">Your login works, but your profile wasn't finished. Fill in the details below and you're in.</p>
+  <form id="f" autocomplete="on">
+    <div class="row">
+      <div><label>Name / nickname</label><input name="name" required maxlength="40"></div>
+      <div><label>Date of birth</label><input type="date" name="dob" required max="${maxDate}"></div>
+    </div>
+    <div class="row">
+      <div><label>I am</label><select name="gender" required><option value="">Choose…</option><option value="male">Male</option><option value="female">Female</option></select></div>
+      <div><label>Looking for</label><select name="lookingFor" required><option value="">Choose…</option><option value="male">Men</option><option value="female">Women</option></select></div>
+    </div>
+    <label>City</label><input name="city" required maxlength="60">
+    <label>About you (optional, max 500 characters)</label><textarea name="bio" maxlength="500"></textarea>
+    <label class="check"><input type="checkbox" name="adult" value="1"><span>I confirm that I am 18 years of age or older.</span></label>
+    <label class="check"><input type="checkbox" name="terms" value="1"><span>I accept the <a href="#/terms" target="_blank">Terms</a>.</span></label>
+    <button type="submit" id="submit">Finish my profile</button>
+    <p class="muted"><a href="#/me/logout" id="out">Log out</a></p>
+  </form></div>`);
+  el("out").onclick = async (e) => { e.preventDefault(); await signOut(auth); go("#/"); };
+  el("f").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target).entries());
+    const errors = [];
+    v.name = (v.name || "").trim(); v.city = (v.city || "").trim(); v.bio = (v.bio || "").trim();
+    const dob = new Date(`${v.dob}T00:00:00Z`);
+    if (v.name.length < 2 || v.name.length > 40) errors.push("Name must be 2-40 characters.");
+    if (isNaN(dob) || ageOf(dob) < 18) errors.push("You must be at least 18 years old.");
+    if (!["male", "female"].includes(v.gender) || !["male", "female"].includes(v.lookingFor)) errors.push("Please choose your gender and who you are looking for.");
+    if (v.city.length < 2) errors.push("Please enter your city.");
+    if (!v.adult) errors.push("You must confirm you are 18 or older.");
+    if (!v.terms) errors.push("You must accept the Terms.");
+    if (errors.length) return flash(errors.join(" "));
+    const btn = el("submit"); btn.disabled = true;
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, "users", user.uid), {
+        name: v.name, dob: Timestamp.fromDate(dob), gender: v.gender, lookingFor: v.lookingFor,
+        city: v.city, bio: v.bio, adultConfirmed: true,
+        consentAt: serverTimestamp(), createdAt: serverTimestamp(), banned: false, hidden: false,
+      });
+      batch.set(doc(db, "userPrivate", user.uid), { email: user.email });
+      await batch.commit();
+      await loadSession(user);
+      if (user && !user.emailVerified) { try { await sendEmailVerification(user, { url: verifyUrl() }); } catch (_) {} }
+      if (user) go(user.emailVerified ? "#/browse" : "#/verify");
+    } catch (err) { btn.disabled = false; flash(friendly(err)); }
   };
 }
 
@@ -629,7 +695,7 @@ function bindDrag(card, decide, onTap) {
 
 async function pageBrowse() {
   if (!requireVerified()) return;
-  if (!profile) return render('<div class="card"><p>No member profile found for this account.</p></div>');
+  if (!profile) return go("#/complete");
   const geo = hasCell(profile), maxKm = Number(lsGet("desire_km", "0")) || 0;
   render(`${profile.thumb ? "" : '<a class="nudge" href="#/me/edit">Add a photo to get more matches</a>'}
     <div class="deckwrap"><div class="deck" id="deck"><div class="empty">${loadingHtml("Finding someone cute…")}</div></div>
@@ -755,7 +821,7 @@ async function pageProfile(uid) {
 // ------------------------------------------------------------------ my profile (settings)
 async function pageMe() {
   if (!requireVerified()) return;
-  if (!profile) return render('<div class="card"><p>No member profile found for this account.</p></div>');
+  if (!profile) return go("#/complete");
   const geo = hasCell(profile), km = Number(lsGet("desire_km", "0")) || 0;
   render(`<div class="me">
       <div class="ring">${avatar(profile, "xl")}</div>
@@ -826,7 +892,7 @@ async function savePhotos(list) {
 
 async function pageEdit() {
   if (!requireVerified()) return;
-  if (!profile) return render('<div class="card"><p>No member profile found for this account.</p></div>');
+  if (!profile) return go("#/complete");
   let pics = [];
   try { const s = await getDoc(doc(db, "photos", user.uid)); if (s.exists()) pics = (s.data().p || []).slice(0, MAX_PHOTOS); } catch (_) {}
   const sel = new Set(profile.interests || []);
@@ -929,7 +995,7 @@ async function pageEdit() {
 async function pageOnline() {
   if (!requireChatter()) return;
   const isGuest = user.isAnonymous;
-  if (!isGuest && !profile) return render('<div class="card"><p>No member profile found for this account.</p></div>');
+  if (!isGuest && !profile) return go("#/complete");
   let who = "", people = [];
   render(`<div class="bar"><h2>Online now <i class="on"></i></h2></div>
     <div class="seg" id="seg"><button data-w="" class="act">Everyone</button><button data-w="female">Women</button><button data-w="male">Men</button></div>
@@ -1593,6 +1659,7 @@ async function pageAdmin(sub) {
     <div class="stats">
       <div class="stat"><b>${cUsers.data().count}</b>Members</div>
       <div class="stat"><b>${cReports.data().count}</b>Open reports</div></div>
+    <p><button class="ghost" id="csv">Download emails (CSV)</button></p>
     <div class="card" style="overflow-x:auto"><table>
       <tr><th>Name</th><th>Email</th><th>City</th><th>Status</th><th></th></tr>
       ${rows.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(emails[u.uid] || "")}</td><td>${esc(u.city)}</td>
@@ -1606,6 +1673,21 @@ async function pageAdmin(sub) {
         <td><button class="link" data-gban="${esc(d.id)}" data-state="${g.banned ? "1" : "0"}">${g.banned ? "Unban" : "Ban"}</button></td></tr>`; }).join("")
         || '<tr><td colspan="4" class="muted">No guests yet.</td></tr>'}
     </table></div>`);
+  document.getElementById("csv").onclick = () => {
+    const cell = (s) => { s = String(s == null ? "" : s); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const byUid = Object.fromEntries(rows.map((u) => [u.uid, u]));
+    const lines = [["Name", "Email", "City", "Joined", "Status"].map(cell).join(",")];
+    priv.docs.forEach((d) => {
+      const u = byUid[d.id] || {};
+      const joined = u.createdAt && u.createdAt.toDate ? u.createdAt.toDate().toISOString().slice(0, 10) : "";
+      lines.push([u.name, d.data().email, u.city, joined, u.banned ? "banned" : "active"].map(cell).join(","));
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    a.download = "desire-members.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
   document.querySelectorAll("[data-ban]").forEach((b) => {
     b.onclick = async () => {
       const ban = b.dataset.state !== "1";
