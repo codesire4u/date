@@ -126,6 +126,17 @@ async function loadSession(u) {
     const s = await getDoc(doc(db, "users", u.uid));
     profile = s.exists() ? { id: s.id, ...s.data() } : null;
   } catch (_) {}
+  if (profile && !profile.banned && !profile.thumb && u.emailVerified) {   // photos saved but no profile thumbnail: rebuild it
+    try {
+      const ph = await getDoc(doc(db, "photos", u.uid));
+      const first = ph.exists() && Array.isArray(ph.data().p) ? ph.data().p[0] : null;
+      if (first) {
+        const thumb = thumbOf(await loadImg(first));
+        await updateDoc(doc(db, "users", u.uid), { thumb });
+        profile.thumb = thumb;
+      }
+    } catch (_) {}
+  }
   if (profile && !profile.banned && u.email) {   // older accounts: store the email record once
     try {
       const p = await getDoc(doc(db, "userPrivate", u.uid));
