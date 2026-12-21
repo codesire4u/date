@@ -246,3 +246,9 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-
 /* forgot password link */
 .forgot{margin:-6px 0 12px;text-align:right;font-size:.9rem}
 .forgot a{color:var(--accent);font-weight:600}
+
+/* install banner */
+.installbar{position:fixed;left:12px;right:12px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 10px 28px rgba(0,0,0,.35)}
+.installbar span{flex:1;font-size:.95rem}
+.installbar button{border:0;border-radius:99px;padding:9px 18px;font-weight:700;color:#fff;background:var(--grad);cursor:pointer}
+.installbar button.x{background:transparent;color:var(--muted);padding:6px 8px}
