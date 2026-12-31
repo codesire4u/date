@@ -276,16 +276,58 @@ const thumbOf = (img) => canvasOf(img, 360, 480, true).toDataURL("image/jpeg", 0
 let convs = new Map(), convUnsub = null, convFor = null, convsReady = Promise.resolve();
 const convListeners = new Set();
 const convStatus = (c) => (c ? c.status || "accepted" : null);
+// Unread tracking (kept on this device): the newest message of each conversation, and when you last looked at it.
+const lastInfo = new Map();   // convId -> { ms: updatedAt when fetched, from, body, img }
+const seenKey = () => "desire_seen_" + (user ? user.uid : "");
+const readSeen = () => { try { return JSON.parse(localStorage.getItem(seenKey()) || "null"); } catch (_) { return null; } };
+const writeSeen = (o) => { try { localStorage.setItem(seenKey(), JSON.stringify(o)); } catch (_) {} };
+function markSeen(convId, ms) {
+  if (!user) return;
+  const o = readSeen() || {};
+  o[convId] = Math.max(Date.now(), ms || 0, o[convId] || 0);
+  writeSeen(o);
+  updateBadge();
+}
+const isUnread = (c) => {
+  const i = lastInfo.get(c.id);
+  if (!i || !i.from || i.from === user.uid) return false;
+  const o = readSeen() || {};
+  return i.ms > (o[c.id] || 0);
+};
+async function loadLastInfo(snap) {
+  const todo = snap.docs.filter((d) => !d.metadata.hasPendingWrites).map((d) => ({ id: d.id, ms: d.data().updatedAt?.toMillis?.() || 0 }))
+    .filter((x) => !lastInfo.has(x.id) || lastInfo.get(x.id).ms !== x.ms);
+  if (!todo.length) return;
+  const uid = user && user.uid;
+  await Promise.all(todo.map(async (x) => {
+    try {
+      const r = await getDocs(query(collection(db, "conversations", x.id, "messages"), orderBy("createdAt", "desc"), limit(1)));
+      const m = r.docs[0] && r.docs[0].data();
+      lastInfo.set(x.id, { ms: x.ms, from: m ? m.senderId : null, body: m ? m.body || "" : "", img: !!(m && m.img) });
+    } catch (_) {}
+  }));
+  if (!user || user.uid !== uid) return;
+  // First run on this device: treat everything already there as read, so old chats don't all light up.
+  if (!readSeen()) {
+    const o = {};
+    snap.docs.forEach((d) => { o[d.id] = d.data().updatedAt?.toMillis?.() || 0; });
+    writeSeen(o);
+  }
+  updateBadge();
+  convListeners.forEach((f) => { try { f(); } catch (_) {} });
+}
 const incomingRequests = () => [...convs.values()].filter((c) => convStatus(c) === "request" && c.initiator && c.initiator !== user.uid);
 function updateBadge() {
   const b = document.getElementById("reqbadge");
   if (!b || !user) return;
-  const n = incomingRequests().length;
+  const reqIds = new Set(incomingRequests().map((c) => c.id));
+  const unread = [...convs.values()].filter((c) => !reqIds.has(c.id) && convStatus(c) !== "declined" && isUnread(c)).length;
+  const n = reqIds.size + unread;
   b.textContent = n; b.hidden = !n;
 }
 function stopConvs() {
   if (convUnsub) { convUnsub(); convUnsub = null; }
-  convs = new Map(); convFor = null;
+  convs = new Map(); convFor = null; lastInfo.clear();
 }
 function ensureConvs() {
   const ok = user && ((user.isAnonymous && guest) || (!user.isAnonymous && user.emailVerified && profile));
@@ -300,6 +342,7 @@ function ensureConvs() {
         convs = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) }]));
         updateBadge();
         convListeners.forEach((f) => { try { f(); } catch (_) {} });
+        loadLastInfo(snap);
         res();
       },
       () => res(),
@@ -1075,10 +1118,12 @@ async function pageInbox(tab) {
       ? `<a class="reqrow" href="#/requests"><div class="grow"><b>Message requests</b><span class="muted">People who want to chat with you</span></div><span class="cnt">${incoming.length}</span></a>` : "";
     el("list").innerHTML = reqBanner + items.map((c, i) => {
       const u = users[i] || { name: "(unavailable)" };
-      const sub = c.st === "request" ? (c.initiator === user.uid ? "Request sent · waiting for a reply" : "Wants to chat with you")
+      const un = isUnread(c), li = lastInfo.get(c.id);
+      const sub = un ? (li.img && !li.body ? "Sent you a picture" : li.body.slice(0, 60))
+        : c.st === "request" ? (c.initiator === user.uid ? "Request sent · waiting for a reply" : "Wants to chat with you")
         : isOnline(u) ? "Online now" : "Tap to chat";
-      return `<a class="rowi" href="#/chat/${esc(c.other)}">${avatar(u)}<div class="grow"><b>${esc(u.name || "?")}${u.kind === "guest" ? " (guest)" : ""}</b>
-        <span class="muted">${esc(sub)}</span></div><time>${esc(ago(c.updatedAt?.toMillis?.()))}</time></a>`;
+      return `<a class="rowi${un ? " unread" : ""}" href="#/chat/${esc(c.other)}">${avatar(u)}<div class="grow"><b>${esc(u.name || "?")}${u.kind === "guest" ? " (guest)" : ""}</b>
+        <span class="muted">${esc(sub)}</span></div><time>${esc(ago(c.updatedAt?.toMillis?.()))}</time>${un ? '<i class="udot" aria-label="New message"></i>' : ""}</a>`;
     }).join("") || `<div class="empty">${ic("chat")}<h3>${tab === "requests" ? "No requests" : "No chats yet"}</h3>
       <p>${tab === "requests" ? "When someone you haven't matched with writes to you, it shows up here." : "Swipe, match, or say hi to someone online."}</p>
       <a class="btn" href="${user.isAnonymous ? "#/online" : "#/browse"}">${user.isAnonymous ? "See who is online" : "Start swiping"}</a></div>`;
@@ -1096,6 +1141,7 @@ async function pageChat(uid) {
   const meGuest = user.isAnonymous, canPic = !meGuest;
   const pair = [user.uid, uid].sort(), convId = pair.join("_");
   await convsReady;
+  markSeen(convId, 0);
 
   const whoInner = `${avatar(other)}<div><b>${esc(other.name)}${other.kind === "guest" ? " (guest)" : ""}</b><span class="muted" id="presence"></span></div>`;
   render(`<div class="chatpage">
@@ -1187,6 +1233,8 @@ async function pageChat(uid) {
     const items = snap.docs.map((d) => d.data({ serverTimestamps: "estimate" })).reverse();
     thread.innerHTML = items.map((m) => `<div class="msg ${m.senderId === user.uid ? "mine" : ""}">${m.img ? `<img class="chatimg" src="${esc(m.img)}" alt="Picture">` : ""}${m.body ? esc(m.body) : ""}<small>${esc(m.createdAt ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "")}</small></div>`).join("");
     thread.scrollTop = thread.scrollHeight;
+    const newest = snap.docs[0] && snap.docs[0].data({ serverTimestamps: "estimate" }).createdAt;
+    markSeen(convId, newest && newest.toMillis ? newest.toMillis() : 0);
   }, () => flash("Could not load messages."));
   cleanups.push(unsub);
   thread.onclick = (e) => {
@@ -1735,3 +1783,34 @@ async function pageAdmin(sub) {
   });
 }
 
+
+
+// ------------------------------------------------------------------ install as an app (Android / Chrome)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+}
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvt = e;
+  let hidden = false;
+  try { hidden = localStorage.getItem("desire_install_hidden") === "1"; } catch (_) {}
+  if (hidden || document.getElementById("installbar")) return;
+  const bar = document.createElement("div");
+  bar.id = "installbar";
+  bar.className = "installbar";
+  bar.innerHTML = `<span>Install <b>Desire</b> on your phone</span><button id="doInstall">Install</button><button class="x" id="noInstall" aria-label="Close">✕</button>`;
+  document.body.appendChild(bar);
+  document.getElementById("doInstall").onclick = async () => {
+    bar.remove();
+    if (!installEvt) return;
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch (_) {}
+    installEvt = null;
+  };
+  document.getElementById("noInstall").onclick = () => {
+    bar.remove();
+    try { localStorage.setItem("desire_install_hidden", "1"); } catch (_) {}
+  };
+});
+window.addEventListener("appinstalled", () => { const b = document.getElementById("installbar"); if (b) b.remove(); installEvt = null; });

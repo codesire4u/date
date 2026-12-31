@@ -252,3 +252,6 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-
 .installbar span{flex:1;font-size:.95rem}
 .installbar button{border:0;border-radius:99px;padding:9px 18px;font-weight:700;color:#fff;background:var(--grad);cursor:pointer}
 .installbar button.x{background:transparent;color:var(--muted);padding:6px 8px}
+
+.rowi.unread b,.rowi.unread .muted{color:var(--text);font-weight:700}
+.rowi .udot{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none}
